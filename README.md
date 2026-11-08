@@ -569,83 +569,78 @@ Dot（点积）
 一句话总结：CameraVector·VertexNormalWS 得到夹角余弦，乘1.62校准、Power 0.79调曲线、Lerp(1,0)反相——中心黑、边缘白，手搓菲涅尔就成了。
 
 （十二）三维空间纹理投射：用世界坐标沿 X、Y、Z 三轴分别投影纹理，再按法线权重混合，常用于无 UV 或 UV 拉伸严重的模型（岩石、地形、建筑、雕刻件）
-<img width="1273" height="589" alt="image" src="https://github.com/user-attachments/assets/a8604122-4c41-43ef-b8fc-bcaa782a7ec3" />
+<img width="1280" height="626" alt="image" src="https://github.com/user-attachments/assets/7e8628e5-756d-4fd7-9d21-e6b94e16c61e" />
+
 一、逐节点官方解释＋大白话
-1. WorldPosition——作用：提供世界坐标，用来生成投影用 UV
-官方定义：输出像素在世界空间的坐标（XYZ）。
-大白话：物体在整个世界里的位置，直接拿来当 UV 用。
+WorldPosition
+官方：输出像素在世界空间的坐标（XYZ）。
+大白话：每个点在宇宙里的真实位置，直接拿来当 UV 用——模型有没有 UV 都无所谓。
 
-2. ComponentMask——作用：把坐标拆成 X、Y、Z
-官方定义：从输入向量中选取一个通道子集输出。
-大白话：把三个轴分开，后面按轴两两组合。
+ComponentMask
+官方：从输入向量中选出指定通道输出。
+大白话：把 XYZ 拆开——R 取 X、G 取 Y、B 取 Z，后面按轴两两配对。
 
-3. Append——作用：把两个轴拼成一组 UV
-官方定义：把两个输入拼成一个双通道向量（多通道时取前两个通道）。
-大白话：X 和 Y 拼成一组 UV、X 和 Z 拼一组、Z 和 Y 拼一组。
+Append
+官方：把多个标量拼成一个多通道向量（两通道取前两个）。
+大白话：把两个坐标拼成一组 UV：
 
-4. Multiply＋Constant——作用：控制平铺密度
-官方定义：两个输入逐通道相乘；Constant 输出一个浮点常量。
-大白话：乘几就是纹理重复几次。
+Append(X, Y) → 俯视投影（沿 Z 看）；
+Append(X, Z) → 正视投影（沿 Y 看）；
+Append(Z, Y) → 侧视投影（沿 X 看）。
+Multiply＋Constant
+官方：Multiply 逐通道相乘；Constant 输出一个浮点常量。
+大白话：世界坐标单位是厘米、数值很大，乘一个小数（如 0.01～0.1）把纹理“缩”到合适密度——这就是平铺次数。
 
-5. Texture Object——作用：提供纹理引用
-官方定义：引用一个纹理资源，接到 TextureSample 的 Tex 输入。
-大白话：告诉采样节点“用哪张图”，方便之后在材质实例里换图。
+Texture Object
+官方：引用一个纹理资源，接到 TextureSample 的 Tex 输入。
+大白话：告诉三个采样节点“用哪张图”；三个采样共用同一个 Texture Object，换图只改一处。
 
-6. TextureSample（三个）——作用：按三组 UV 各采样一次
-官方定义：采样一张纹理，输出 RGBA 颜色。
-大白话：同一张图从三个方向各贴一遍。
+TextureSample（三个）
+官方：按 UV 采样一张纹理，输出 RGBA。
+大白话：同一张图从三个方向各拍一次——俯视一张、正视一张、侧视一张。
 
-7. VertexNormalWS——作用：提供混合权重
-官方定义：输出世界空间的顶点法线。
-大白话：表面朝哪个轴，就更多显示那个轴的投影。
+VertexNormalWS
+官方：输出像素在世界空间的顶点法线。
+大白话：每个点“朝哪边”，决定它该用哪一路投影——朝上用俯视图、朝前用正视图、朝侧用侧视图。
 
-8. Abs——作用：法线取绝对值
-官方定义：输出输入的绝对值。
-大白话：把负方向也当正方向，权重只看“朝哪边”。
+Abs
+官方：取绝对值。
+大白话：法线朝负方向（−X、−Y、−Z）也要算权重，取绝对值后全部变正，三个方向都能参与混合。
 
-9. Normalize＋Add——作用：把三个权重归一化
-官方定义：Normalize 输出单位向量；Add 输出两个输入相加。
-大白话：三个权重加起来除一除，保证总和为1，混合不过曝。
+Normalize
+官方：把向量长度归一化为 1。
+大白话：把三路权重压到同一量级，避免某个方向“抢戏”。
 
-10. Lerp（两次）——作用：按权重混合三个投影
-官方定义：按 Alpha 在 A、B 之间插值：0输出A，1输出B。
-大白话：先混两个，再和第三个混，像调色一样叠上去。
+ComponentMask（第二组）
+官方：从归一化法线中拆出 R／G／B。
+大白话：拆成三路权重——X 权重、Y 权重、Z 权重，分别喂给混合节点。
 
-11. 基础颜色——作用：输出结果
-官方定义：材质基础色输入。
-大白话：把混合后的纹理接上去，模型表面就出现投影效果。
+Lerp（两次）
+官方：按 Alpha 在两个输入之间线性插值。
+大白话：第一次先混两组投影，第二次把结果和第三组混起来——两次插值完成三向融合。
 
 二、连接顺序与目的
-第一步，WorldPosition 经 ComponentMask 拆出 X、Y、Z，再两两 Append（XY、XZ、ZY），各乘一个平铺常量——目的是造出三组“世界空间 UV”，让纹理分别从三个方向投到模型上。
+主链：
+WorldPosition → ComponentMask（拆 XYZ）→ 三组 Append（XY／XZ／ZY）→ 各乘 Constant（密度）→ 三个 TextureSample（共用 Texture Object）→ 两次 Lerp → 基础颜色。
 
-第二步，三组 UV 分别接三个 TextureSample，Texture Object 负责提供图片——目的是得到三张不同方向的投影图像。
+权重链：
+VertexNormalWS → Abs → Normalize → ComponentMask（R／G／B）→ 两次 Lerp 的 Alpha。
 
-第三步，VertexNormalWS 接 Abs，再拆 X、Y、Z——目的是把法线三个方向变成三个0～1的权重；再用 Add 求和、Normalize 归一化，确保三个权重加起来为1。
-
-第四步，用两次 Lerp 按权重混合三个投影：先混第一、第二，再和第三混——目的是在三个方向的交界处自然过渡，不出现硬接缝。
-
-第五步，混合结果接基础颜色——目的是把三个方向的投影合成一张完整表面。
+目的：让没有 UV 的模型也能贴图；三向投影按法线朝向自动混合，避免单一投影在侧面被拉长。法线 45° 左右的转折处会出现过渡带，权重归一化越好，接缝越不明显。
 
 三、快捷键与搜索方式
-WorldPosition
-无快捷键，搜索 WorldPosition，类别坐标（Coordinates）
-作用：输出像素世界坐标
-广义用途：三向投影、世界空间图案、高度渐变、与物体位置无关的纹理
-注意：数值很大，要先拆分、缩放再当UV用
-
-Append（AppendVector）
-无快捷键，搜索 Append，类别向量操作（Vector Ops）
-作用：把两个输入拼成双通道向量
-广义用途：UV拼接、两个灰度拼成颜色、通道组合
-注意：多通道输入只取前两个通道
-
-Texture Object（纹理对象/纹理参数）
-无快捷键，搜索 TextureObject 或 Texture Parameter，类别参数/纹理（Parameters/Textures）
-作用：提供纹理引用，接 TextureSample 的 Tex 输入
-广义用途：材质实例换贴图、材质函数传参、同一逻辑多图复用
-注意：它只是“引用”，真正的采样仍靠 TextureSample
-
-一句话总结：三向投影＝世界坐标拆三轴拼三组UV→各采样一次→法线取绝对值归一化当权重→两次Lerp混合；UV不拉伸，接缝自然过渡。
+WorldPosition：搜索 WorldPosition｜Coordinates｜输出世界坐标｜世界锁定纹理（地形、岩石、建筑）、程序化噪波；
+ComponentMask：搜索 ComponentMask｜Vector｜按通道筛选｜拆颜色通道当遮罩、拆向量分量；
+Append：搜索 Append｜Vector｜拼多通道向量｜拼 UV、拼二维坐标；
+Multiply：快捷键 M｜Math｜逐通道相乘｜密度、强度、遮罩；
+Constant：快捷键 1｜Constants｜浮点常量｜密度、阈值；
+Texture Object：搜索 TextureObject｜Texture｜纹理引用｜材质实例换图；
+TextureSample：快捷键 T｜Texture｜按 UV 采样｜所有贴图读取；
+VertexNormalWS：搜索 VertexNormalWS｜Coordinates｜世界空间法线｜方向权重、边缘光；
+Abs：搜索 Abs｜Math｜绝对值｜消除正负、做对称；
+Normalize：搜索 Normalize｜Vector｜归一化｜权重平衡、方向计算；
+Lerp：快捷键 L｜Math｜线性插值｜混合、过渡、遮罩。
+一句话总结：Triplanar＝用世界坐标当 UV，从 X／Y／Z 三个方向各投一次，再用归一化法线权重两次 Lerp 混起来——专治无 UV 和 UV 拉伸。
 
 （十三）往返运动：用 Sine(Time) 乘方向和幅度驱动全局位置偏移，让物体沿指定方向来回移动
 <img width="1259" height="587" alt="image" src="https://github.com/user-attachments/assets/20863c4d-e983-44fc-9df0-86119124b29d" />
