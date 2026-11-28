@@ -1,0 +1,42 @@
+贴图错位排序（MF_RandomTextureCell）：用噪声贴图当"随机数表"，把 UV 随机错开后再采样，打散贴图的平铺重复感
+
+一、整体思路
+这个函数不靠"算"随机（没有 Floor/Frac 分格），而是靠"读"随机：
+
+一张噪声贴图 = 一张随机数表；
+用 UV × CellScale 去"查表"，把查到的 R、G 两个通道当成"横向／纵向的随机偏移量"；
+偏移量 × RandomOffset（强度）后，加到基础 UV 上；
+用"错位后的 UV"再采样一次 → 图案就被推乱了。
+二、连接顺序与目的
+第一步，Input UV(Vector2) 接 Multiply 的 A，Input TextureScale(Scalar) 接 B——目的是把基础 UV 缩放到想要的图案密度。
+
+第二步，Multiply 输出接 Texture Sample 的 UVs，Tex 接 Texture Object（由 Input Texture2D 参数指定）——目的是采样出基础图案，RGB 输出准备进 Lerp。
+
+第三步，TexCoord[0] 接 Multiply 的 A，Input CellScale(Scalar) 接 B——目的是把 UV 缩到"随机颗粒"的尺度（CellScale 越小，随机块越大）。
+
+第四步，这个 Multiply 接噪声贴图 Texture Sample 的 UVs——目的是在噪声图里"查表"，拿到每个位置对应的随机值。
+
+第五步，噪声采样 RGB 接 Mask(R,G)——目的是取出 R、G 两个通道，合成"二维随机偏移向量"（只取 R 就变成一维偏移，效果不对）。
+
+第六步，Mask 输出接 Multiply 的 A，Input RandomOffset(Scalar) 接 B——目的是控制错位强度（0＝不错位，越大越碎）。
+
+第七步，这个"随机偏移"和第一步的"基础 UV"接 Add——目的是把偏移加到 UV 上，得到错位后的 UV。
+
+第八步，Add 输出接右侧 Texture Sample 的 UVs——目的是用错位后的 UV 重新采样，得到被打散的图案。
+
+第九步，基础图案与错位结果接 Lerp（Alpha 控制混合比例）→ Output Result——目的是按需混合"原图"和"错位图"。
+
+三、注意事项
+噪声贴图的采样设置（最大坑）：寻址用 Clamp（不能 Wrap）；压缩用无 sRGB 的 Mask/Vector 类型；Filter 用 Nearest、尽量关 Mip——否则随机值会被糊成渐变。
+主贴图 Wrap、噪声贴图 Clamp，两者别混——混了要么出接缝，要么随机重复。
+两个尺度分开调：TextureScale 管图案密度，CellScale 管随机颗粒大小，别用一个去凑另一个。
+RandomOffset 从小往大调：小＝轻微扰动，大＝图案碎裂。
+UV 空间要统一：图里同时用了 Input UV 和 TexCoord[0]，确认两者是同一套 UV，否则错位量失真。
+性能：3 个 TextureSample＝3 次采样，材质函数被引用多少次就乘多少次，能合图集就合。
+参数化命名：TextureScale / CellScale / RandomOffset 已做成 Function Input ✅；建议再加 NoiseTexture 输入，换噪声不用改函数。
+别接 Time：这套是静态错位，接了 Time 就变成"流动噪声"（除非你要的是流动）。
+四、快捷键与搜索方式
+本课无新基础节点——Texture Object、Texture Sample、Mask、Add、Multiply、Lerp 均为前面已学内容。
+
+一句话总结：噪声当骰子，RG 当偏移，乘强度后加到 UV 上，用错位 UV 再采样——平铺的规律就被"推乱"了。
+
